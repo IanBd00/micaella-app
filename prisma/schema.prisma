@@ -1,0 +1,192 @@
+// Prisma Schema — Micaella App (7º Período Medicina UVV · ABL)
+// Projetado para rodar em SQLite local agora e migrar com facilidade para PostgreSQL/Supabase:
+// para migrar, basta alterar provider = "postgresql" e configurar DATABASE_URL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String           @id @default(uuid())
+  name            String
+  email           String           @unique
+  currentSemester String           @default("7º Período · Medicina UVV (ABL)")
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  modules         Module[]
+  canvaConnection CanvaConnection?
+  reviewSessions  ReviewSession[]
+}
+
+model Module {
+  id          String      @id @default(uuid())
+  userId      String
+  title       String
+  subtitle    String?
+  description String?
+  colorHex    String      @default("#0F5C52")
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean     @default(true)
+  orderIndex  Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weeks       StudyWeek[]
+
+  @@index([userId, isActive])
+}
+
+model StudyWeek {
+  id         String   @id @default(uuid())
+  moduleId   String
+  weekNumber Int
+  title      String
+  focusNote  String?
+  startDate  DateTime
+  endDate    DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  module     Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  lessons    Lesson[]
+
+  @@index([moduleId, weekNumber])
+}
+
+model Lesson {
+  id                String             @id @default(uuid())
+  weekId            String
+  title             String
+  // TUTORIA | CASO_CLINICO | FARMACOLOGIA | HAC | CLINICA_CIRURGICA | CONFERENCIA | AULA_AVULSA
+  category          String             @default("AULA_AVULSA")
+  specialty         String             @default("Clínica Médica")
+  clinicalCase      String?
+  // PENDENTE | ESTUDANDO | REVISAO | CONCLUIDO
+  status            String             @default("PENDENTE")
+  // AUTO | CRITICA | ALTA | MEDIA | BAIXA
+  manualUrgency     String             @default("AUTO")
+  dueDate           DateTime?
+  scheduledDate     DateTime?
+  summaryNotes      String?
+  keyTopicsJson     String             @default("[]")
+  extractedText     String?
+  // MANUAL | CANVA_API | CANVA_LINK | CANVA_PDF
+  sourceType        String             @default("MANUAL")
+  canvaDesignId     String?
+  canvaEditUrl      String?
+  canvaViewUrl      String?
+  canvaThumbnailUrl String?
+  canvaFolderId     String?
+  orderIndex        Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  week              StudyWeek          @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  flashcards        Flashcard[]
+  attachments       LessonAttachment[]
+
+  @@unique([weekId, canvaDesignId])
+  @@index([weekId, status])
+  @@index([category])
+}
+
+model LessonAttachment {
+  id            String   @id @default(uuid())
+  lessonId      String
+  fileName      String
+  mimeType      String
+  storageKey    String
+  sizeBytes     Int
+  extractedText String?
+  pageCount     Int?
+  createdAt     DateTime @default(now())
+
+  lesson        Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+}
+
+model Flashcard {
+  id            String      @id @default(uuid())
+  lessonId      String
+  question      String
+  answer        String
+  hint          String?
+  // PERGUNTA_DIRETA | CASO_CLINICO | FARMACOLOGIA | DIAGNOSTICO_DIFERENCIAL
+  cardType      String      @default("PERGUNTA_DIRETA")
+  // MANUAL | AI_GENERATED | HEURISTIC
+  source        String      @default("MANUAL")
+  // Campos SM-2 (SuperMemo-2)
+  easeFactor    Float       @default(2.5)
+  intervalDays  Int         @default(0)
+  repetitions   Int         @default(0)
+  nextReviewAt  DateTime    @default(now())
+  lastReviewedAt DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  lesson        Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  reviewLogs    ReviewLog[]
+
+  @@index([lessonId])
+  @@index([nextReviewAt])
+}
+
+model CanvaConnection {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  canvaUserId       String?
+  canvaDisplayName  String?
+  accessTokenEnc    String
+  refreshTokenEnc   String
+  scopes            String    @default("")
+  expiresAt         DateTime
+  defaultFolderId   String?
+  defaultFolderName String?
+  lastSyncedAt      DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ReviewSession {
+  id           String      @id @default(uuid())
+  userId       String
+  weekId       String?
+  // WEEKLY_RANDOM | MODULE_ALL | DUE_SM2 | CUSTOM
+  mode         String      @default("WEEKLY_RANDOM")
+  totalCards   Int         @default(0)
+  correctCount Int         @default(0)
+  startedAt    DateTime    @default(now())
+  completedAt  DateTime?
+
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs         ReviewLog[]
+
+  @@index([userId, startedAt])
+}
+
+model ReviewLog {
+  id             String        @id @default(uuid())
+  sessionId      String
+  flashcardId    String
+  // 0 = Errei | 3 = Difícil | 4 = Bom | 5 = Fácil
+  qualityRating  Int
+  responseTimeMs Int?
+  reviewedAt     DateTime      @default(now())
+
+  session        ReviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  flashcard      Flashcard     @relation(fields: [flashcardId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([flashcardId])
+}
