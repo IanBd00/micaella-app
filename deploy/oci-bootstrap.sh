@@ -86,7 +86,7 @@ if [[ "$OS_FAMILY" == "debian" ]]; then
     curl git ca-certificates gnupg openssl build-essential python3 \
     sqlite3 nginx iptables-persistent netfilter-persistent
 
-  if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 20 ]]; then
+  if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 20 ]]; then
     curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDO -E bash -
     $SUDO apt-get install -y nodejs
   fi
@@ -96,17 +96,30 @@ else
   $SUDO $PKG_MGR install -y \
     curl git ca-certificates openssl gcc-c++ make python3 sqlite nginx firewalld policycoreutils-python-utils || true
 
-  if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 20 ]]; then
+  if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 20 ]]; then
+    $SUDO $PKG_MGR module reset -y nodejs 2>/dev/null || true
     curl -fsSL https://rpm.nodesource.com/setup_22.x | $SUDO bash -
     $SUDO $PKG_MGR install -y nodejs
   fi
 fi
 
-echo "Node: $(node -v) | npm: $(npm -v)"
+# Garante que /usr/local/bin e o diretório do node estejam no PATH (evita erro sudo: npm: command not found)
+export PATH="/usr/local/bin:/usr/bin:$PATH"
+NODE_BIN="$(command -v node)"
+NPM_BIN="$(command -v npm)"
+NODE_DIR="$(dirname "$NODE_BIN")"
+export PATH="${NODE_DIR}:${PATH}"
+
+echo "Node: $($NODE_BIN -v) ($NODE_BIN) | npm: $($NPM_BIN -v) ($NPM_BIN)"
 
 if ! command -v pm2 >/dev/null 2>&1; then
   log "Instalando PM2 globalmente..."
-  $SUDO npm install -g pm2
+  $SUDO env "PATH=${NODE_DIR}:/usr/local/bin:/usr/bin:/bin" "$NPM_BIN" install -g pm2
+fi
+
+PM2_BIN="$(command -v pm2 || echo "${NODE_DIR}/pm2")"
+if [[ ! -x "$PM2_BIN" ]]; then
+  PM2_BIN="/usr/local/bin/pm2"
 fi
 
 # ------------------------------------------------------------------------------
@@ -175,15 +188,15 @@ NODE_OPTIONS="--max-old-space-size=1536" npm run build
 # ------------------------------------------------------------------------------
 log "Configurando serviço PM2 (micaella-app na porta ${APP_PORT})..."
 
-pm2 delete micaella-app >/dev/null 2>&1 || true
-pm2 start npm --name "micaella-app" -- start -- -H 127.0.0.1 -p "${APP_PORT}"
-pm2 save
+"$PM2_BIN" delete micaella-app >/dev/null 2>&1 || true
+"$PM2_BIN" start "$NPM_BIN" --name "micaella-app" -- start -- -H 127.0.0.1 -p "${APP_PORT}"
+"$PM2_BIN" save
 
 # Configura systemd startup sem precisar copiar/colar comando manualmente
-STARTUP_CMD=$(pm2 startup systemd -u "$USER" --hp "$HOME" | grep -E "sudo .*pm2" | tail -n 1 || true)
+STARTUP_CMD=$("$PM2_BIN" startup systemd -u "$USER" --hp "$HOME" | grep -E "sudo .*pm2" | tail -n 1 || true)
 if [[ -n "$STARTUP_CMD" ]]; then
   eval "$STARTUP_CMD" || true
-  pm2 save
+  "$PM2_BIN" save
 fi
 
 # ------------------------------------------------------------------------------
