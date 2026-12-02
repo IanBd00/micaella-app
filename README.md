@@ -79,3 +79,24 @@ O projeto foi arquitetado para tornar essa migração direta:
 1. No arquivo `prisma/schema.prisma`, altere `provider = "sqlite"` para `provider = "postgresql"`.
 2. Atualize `DATABASE_URL` no `.env` com a connection string do Supabase PostgreSQL e rode `npx prisma migrate deploy`.
 3. (Opcional) Substitua `getCurrentUser()` em `src/lib/db/prisma.ts` pela leitura da sessão do Supabase Auth e troque `LocalDiskStorageAdapter` em `src/lib/storage/adapter.ts` por Supabase Storage.
+
+---
+
+## Deploy em VM Crua na OCI (Oracle Cloud)
+
+O script `deploy/oci-bootstrap.sh` provisiona uma VM OCI zerada (Ubuntu/Debian ou Oracle Linux, x86_64 ou ARM64), criando swap automático em VMs Micro, instalando Node.js 22, PM2, Nginx, firewall interno (`iptables`/`firewalld`), SELinux, Prisma/SQLite e build de produção:
+
+```bash
+# Acesso por IP na porta 80
+curl -fsSL https://raw.githubusercontent.com/IanBd00/micaella-app/main/deploy/oci-bootstrap.sh | bash
+
+# Ou com domínio próprio + HTTPS automático (Let's Encrypt)
+curl -fsSL https://raw.githubusercontent.com/IanBd00/micaella-app/main/deploy/oci-bootstrap.sh | DOMAIN=micaella.seudominio.com EMAIL=seu@email.com bash
+```
+
+Para atualizações futuras (preservando banco SQLite e `.env`):
+
+```bash
+bash ~/micaella-app/deploy/update.sh
+```
+
